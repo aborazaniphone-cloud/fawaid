@@ -68,11 +68,19 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         root.addView(text("فوائد", 32, true));
-        root.addView(text("فقاعة تطفو فوق القارئ. اضغطها وأنت تقرأ، حدّد الفائدة بإصبعك، وتنحفظ في مجلد باسم الكتاب. "
-                + "ضغطة طويلة على الفقاعة ترجعك هنا.", 16, false));
+        root.addView(text("اضغط الفقاعة وأنت تقرأ وحدد الفائدة بإصبعك. اسم الكتاب ورقم الصفحة ينحفظون تلقائي. "
+                + "ضغطة طويلة على الفقاعة ترجعك هنا.", 15, false));
 
         status = text("", 15, true);
         root.addView(status);
+        root.addView(btn("تحديث التطبيق", v -> Updater.check(this)));
+
+        root.addView(text("مكتبتي", 24, true));
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+
+        root.addView(text("تشغيل الفقاعة", 20, true));
 
         if (Build.VERSION.SDK_INT >= 30) {
             root.addView(text("تشغيل الفقاعة (الطريقة الثابتة، ما تنطفي):", 16, true));
@@ -94,7 +102,7 @@ public class MainActivity extends Activity {
         root.addView(startB);
         root.addView(btn("إيقاف تصوير الشاشة", v -> { BubbleService.stop(this); refresh(); }));
 
-        root.addView(text("الكتاب الحالي", 18, true));
+        root.addView(text("الكتاب الحالي (إذا ما انلقط تلقائي)", 16, true));
         bookEt = new EditText(this);
         bookEt.setSingleLine(true);
         bookEt.setTextSize(18);
@@ -109,12 +117,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "الكتاب الحالي: " + b, Toast.LENGTH_SHORT).show();
         }));
 
-        root.addView(text("كتبي وفوائدها", 18, true));
         root.addView(text("الصور في: Pictures/Fawaid/اسم الكتاب\nملفات الدمج في: Documents/Fawaid", 13, false));
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        root.addView(list);
-        root.addView(btn("تحديث القائمة", v -> refresh()));
 
         errTv = text("", 12, false);
         root.addView(errTv);
@@ -163,14 +166,17 @@ public class MainActivity extends Activity {
             bd.setStroke(dp(1), Color.BLACK);
             bd.setColor(Color.WHITE);
             row.setBackground(bd);
-            TextView t = text(name + "  (" + clips.size() + ")", 17, false);
-            t.setOnClickListener(v -> {
-                Store.setCurrentBook(this, name);
-                bookEt.setText(name);
-                Toast.makeText(this, "الكتاب الحالي: " + name, Toast.LENGTH_SHORT).show();
-            });
-            row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(btn("دمج PDF", v -> merge(name, clips)));
+            int maxPage = 0;
+            for (Store.Clip k : clips) maxPage = Math.max(maxPage, k.page);
+            TextView t = text(name, 18, true);
+            TextView sub = text(clips.size() + " فائدة" + (maxPage > 0 ? "  •  وصلت صفحة " + maxPage : ""), 14, false);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(t);
+            col.addView(sub);
+            row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(text("‹", 26, true));
+            row.setOnClickListener(v -> startActivity(new Intent(this, BookActivity.class).putExtra("book", name)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(8);
