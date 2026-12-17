@@ -6,8 +6,19 @@ android {
         applicationId 'com.fawaid.reader'
         minSdk 29
         targetSdk 34
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
+    }
+    signingConfigs {
+        fixed {
+            storeFile file('fawaid.keystore')
+            storePassword 'fawaid123'
+            keyAlias 'fawaid'
+            keyPassword 'fawaid123'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fixed }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
