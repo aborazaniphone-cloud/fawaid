@@ -11,6 +11,7 @@
         android:maxSdkVersion="32" />
 
     <application
+        android:name=".App"
         android:label="فوائد"
         android:icon="@android:drawable/ic_menu_edit"
         android:supportsRtl="true"
@@ -29,6 +30,20 @@
         <service
             android:name=".BubbleService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection"
+            android:stopWithTask="false" />
+
+        <service
+            android:name=".FawaidAccessibility"
+            android:exported="true"
+            android:label="فوائد - الفقاعة"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility" />
+        </service>
     </application>
 </manifest>

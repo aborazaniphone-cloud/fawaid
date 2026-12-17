@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     TextView status;
     EditText bookEt;
     Button startB;
+    TextView errTv;
 
     int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -73,12 +74,25 @@ public class MainActivity extends Activity {
         status = text("", 15, true);
         root.addView(status);
 
-        root.addView(btn("١. السماح بالظهور فوق التطبيقات", v ->
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.addView(text("تشغيل الفقاعة (الطريقة الثابتة، ما تنطفي):", 16, true));
+            root.addView(text("اضغط الزر، وفي القائمة ادخل على «فوائد - الفقاعة» وشغّله. "
+                    + "إذا طلع لك إنه «إعداد مقيّد» أو رمادي، اضغط زر «معلومات التطبيق» تحت، "
+                    + "ومن النقاط الثلاث فوق اختر «السماح بالإعدادات المقيّدة»، وارجع جرّب.", 14, false));
+            root.addView(btn("تشغيل الفقاعة", v -> {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                Toast.makeText(this, "شغّل «فوائد - الفقاعة»", Toast.LENGTH_LONG).show();
+            }));
+            root.addView(btn("معلومات التطبيق", v -> startActivity(new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
+            root.addView(text("طريقة بديلة (تصوير الشاشة):", 15, true));
+        }
+        root.addView(btn("السماح بالظهور فوق التطبيقات", v ->
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + getPackageName())))));
-        startB = btn("٢. تشغيل الفقاعة", v -> start());
+        startB = btn("تشغيل بتصوير الشاشة", v -> start());
         root.addView(startB);
-        root.addView(btn("إيقاف الفقاعة", v -> { BubbleService.stop(this); refresh(); }));
+        root.addView(btn("إيقاف تصوير الشاشة", v -> { BubbleService.stop(this); refresh(); }));
 
         root.addView(text("الكتاب الحالي", 18, true));
         bookEt = new EditText(this);
@@ -102,6 +116,13 @@ public class MainActivity extends Activity {
         root.addView(list);
         root.addView(btn("تحديث القائمة", v -> refresh()));
 
+        errTv = text("", 12, false);
+        root.addView(errTv);
+        root.addView(btn("مسح سجل الأخطاء", v -> {
+            getSharedPreferences(Store.PREFS, 0).edit().remove("lastError").apply();
+            refresh();
+        }));
+
         setContentView(sv);
 
         List<String> perms = new ArrayList<>();
@@ -117,9 +138,11 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { refresh(); }
 
     void refresh() {
-        boolean overlay = Settings.canDrawOverlays(this);
-        status.setText(!overlay ? "• لازم تسمح بالظهور فوق التطبيقات أول"
-                : BubbleService.running ? "• الفقاعة شغّالة ✓ افتح كتابك" : "• جاهز، شغّل الفقاعة");
+        if (FawaidAccessibility.instance != null) status.setText("• الفقاعة شغّالة ✓ (الطريقة الثابتة) افتح كتابك");
+        else if (BubbleService.running) status.setText("• الفقاعة شغّالة ✓ (تصوير الشاشة) افتح كتابك");
+        else status.setText("• الفقاعة طافية، شغّلها من الزر تحت");
+        String err = getSharedPreferences(Store.PREFS, 0).getString("lastError", "");
+        errTv.setText(err.isEmpty() ? "" : "آخر خطأ (صوّره وأرسله):\n" + err);
 
         list.removeAllViews();
         Map<String, List<Uri>> books = Store.books(this);
