@@ -1,0 +1,201 @@
+package com.fawaid.reader;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public class MainActivity extends Activity {
+    static final int REQ_CAPTURE = 7;
+    LinearLayout list;
+    TextView status;
+    EditText bookEt;
+    Button startB;
+
+    int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    TextView text(String s, float size, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(Color.BLACK);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        t.setPadding(0, dp(6), 0, dp(6));
+        return t;
+    }
+
+    Button btn(String s, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextSize(17);
+        b.setAllCaps(false);
+        b.setTextColor(Color.BLACK);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    @Override protected void onCreate(Bundle s) {
+        super.onCreate(s);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.WHITE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setPadding(dp(20), dp(24), dp(20), dp(24));
+        sv.addView(root);
+
+        root.addView(text("فوائد", 32, true));
+        root.addView(text("فقاعة تطفو فوق القارئ. اضغطها وأنت تقرأ، حدّد الفائدة بإصبعك، وتنحفظ في مجلد باسم الكتاب. "
+                + "ضغطة طويلة على الفقاعة ترجعك هنا.", 16, false));
+
+        status = text("", 15, true);
+        root.addView(status);
+
+        root.addView(btn("١. السماح بالظهور فوق التطبيقات", v ->
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())))));
+        startB = btn("٢. تشغيل الفقاعة", v -> start());
+        root.addView(startB);
+        root.addView(btn("إيقاف الفقاعة", v -> { BubbleService.stop(this); refresh(); }));
+
+        root.addView(text("الكتاب الحالي", 18, true));
+        bookEt = new EditText(this);
+        bookEt.setSingleLine(true);
+        bookEt.setTextSize(18);
+        bookEt.setTextColor(Color.BLACK);
+        bookEt.setHint("اكتب اسم الكتاب اللي تقرأه");
+        bookEt.setText(getSharedPreferences(Store.PREFS, 0).getString("book", ""));
+        root.addView(bookEt);
+        root.addView(btn("حفظ الاسم", v -> {
+            String b = Store.clean(bookEt.getText().toString());
+            if (b.isEmpty()) { bookEt.setError("اكتب اسم"); return; }
+            Store.setCurrentBook(this, b);
+            Toast.makeText(this, "الكتاب الحالي: " + b, Toast.LENGTH_SHORT).show();
+        }));
+
+        root.addView(text("كتبي وفوائدها", 18, true));
+        root.addView(text("الصور في: Pictures/Fawaid/اسم الكتاب\nملفات الدمج في: Documents/Fawaid", 13, false));
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+        root.addView(btn("تحديث القائمة", v -> refresh()));
+
+        setContentView(sv);
+
+        List<String> perms = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS);
+            perms.add(Manifest.permission.READ_MEDIA_IMAGES);
+        } else perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        requestPermissions(perms.toArray(new String[0]), 1);
+    }
+
+    @Override protected void onResume() { super.onResume(); refresh(); }
+
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { refresh(); }
+
+    void refresh() {
+        boolean overlay = Settings.canDrawOverlays(this);
+        status.setText(!overlay ? "• لازم تسمح بالظهور فوق التطبيقات أول"
+                : BubbleService.running ? "• الفقاعة شغّالة ✓ افتح كتابك" : "• جاهز، شغّل الفقاعة");
+
+        list.removeAllViews();
+        Map<String, List<Uri>> books = Store.books(this);
+        if (books.isEmpty()) {
+            list.addView(text("ما فيه فوائد محفوظة للحين.", 15, false));
+            return;
+        }
+        for (Map.Entry<String, List<Uri>> e : books.entrySet()) {
+            String name = e.getKey();
+            List<Uri> clips = e.getValue();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(6), dp(10), dp(6));
+            GradientDrawable bd = new GradientDrawable();
+            bd.setStroke(dp(1), Color.BLACK);
+            bd.setColor(Color.WHITE);
+            row.setBackground(bd);
+            TextView t = text(name + "  (" + clips.size() + ")", 17, false);
+            t.setOnClickListener(v -> {
+                Store.setCurrentBook(this, name);
+                bookEt.setText(name);
+                Toast.makeText(this, "الكتاب الحالي: " + name, Toast.LENGTH_SHORT).show();
+            });
+            row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(btn("دمج PDF", v -> merge(name, clips)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            list.addView(row, lp);
+        }
+    }
+
+    void merge(String name, List<Uri> clips) {
+        Toast.makeText(this, "جاري دمج " + clips.size() + " فائدة…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                Uri pdf = Store.mergePdf(this, name, clips);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "تم: Documents/Fawaid/" + name + " - فوائد.pdf", Toast.LENGTH_LONG).show();
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW);
+                        i.setDataAndType(pdf, "application/pdf");
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(i);
+                    } catch (Exception ignored) { }
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> Toast.makeText(this, "ما تم الدمج: " + ex.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    void start() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "اسمح بالظهور فوق التطبيقات أول", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        if (BubbleService.running) { Toast.makeText(this, "الفقاعة شغّالة", Toast.LENGTH_SHORT).show(); return; }
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_CAPTURE) return;
+        if (res != RESULT_OK || data == null) {
+            Toast.makeText(this, "لازم توافق على تصوير الشاشة عشان تشتغل الفقاعة", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent s = new Intent(this, BubbleService.class);
+        s.putExtra("code", res);
+        s.putExtra("data", data);
+        startForegroundService(s);
+        Toast.makeText(this, "الفقاعة شغّالة، افتح كتابك", Toast.LENGTH_LONG).show();
+        moveTaskToBack(true);
+    }
+}
