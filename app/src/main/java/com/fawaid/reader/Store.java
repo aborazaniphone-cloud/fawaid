@@ -33,6 +33,23 @@ public class Store {
     static final String ROOT = "Fawaid";
     static final String PREFS = "fawaid";
 
+    static class Clip {
+        Uri uri; String name; int page; int order;
+    }
+
+    static int pageOf(String name) {
+        if (name == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_p(\\d+)_").matcher(name);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    static List<String> recentBooks(Context c) {
+        String r = c.getSharedPreferences(PREFS, 0).getString("recent", "");
+        List<String> out = new ArrayList<>();
+        for (String x : r.split("\n")) if (!x.trim().isEmpty()) out.add(x.trim());
+        return out;
+    }
+
     static String imgDir() { return Environment.DIRECTORY_PICTURES + "/" + ROOT + "/"; }
     static String pdfDir() { return Environment.DIRECTORY_DOCUMENTS + "/" + ROOT + "/"; }
 
@@ -51,13 +68,19 @@ public class Store {
     static void setCurrentBook(Context c, String b) {
         b = clean(b);
         if (b.isEmpty()) return;
-        c.getSharedPreferences(PREFS, 0).edit().putString("book", b).apply();
+        List<String> rec = recentBooks(c);
+        rec.remove(b);
+        rec.add(0, b);
+        while (rec.size() > 8) rec.remove(rec.size() - 1);
+        c.getSharedPreferences(PREFS, 0).edit().putString("book", b).putString("recent", String.join("\n", rec)).apply();
     }
 
-    static Uri saveClip(Context c, Bitmap bmp, String book) throws Exception {
+    static Uri saveClip(Context c, Bitmap bmp, String book) throws Exception { return saveClip(c, bmp, book, 0); }
+
+    static Uri saveClip(Context c, Bitmap bmp, String book, int page) throws Exception {
         book = clean(book);
         if (book.isEmpty()) book = "كتاب بدون اسم";
-        String name = "faida_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+        String name = "faida_" + (page > 0 ? "p" + page + "_" : "") + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
         cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
@@ -76,16 +99,17 @@ public class Store {
         return uri;
     }
 
-    /** book name -> clip uris, oldest first */
-    static Map<String, List<Uri>> books(Context c) {
-        Map<String, List<Uri>> out = new TreeMap<>();
+    /** book name -> clips, ordered by page (clips without a page keep the order they were saved in) */
+    static Map<String, List<Clip>> books(Context c) {
+        Map<String, List<Clip>> out = new TreeMap<>();
         Uri col = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        String[] proj = {MediaStore.Images.Media._ID, MediaStore.Images.Media.RELATIVE_PATH};
+        String[] proj = {MediaStore.Images.Media._ID, MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DISPLAY_NAME};
         String prefix = imgDir();
         try (Cursor cur = c.getContentResolver().query(col, proj,
                 MediaStore.Images.Media.RELATIVE_PATH + " LIKE ?", new String[]{prefix + "%"},
                 MediaStore.Images.Media.DATE_ADDED + " ASC, " + MediaStore.Images.Media._ID + " ASC")) {
             if (cur == null) return out;
+            int order = 0;
             while (cur.moveToNext()) {
                 long id = cur.getLong(0);
                 String rel = cur.getString(1);
@@ -93,11 +117,21 @@ public class Store {
                 String b = rel.substring(prefix.length());
                 if (b.endsWith("/")) b = b.substring(0, b.length() - 1);
                 if (b.isEmpty() || b.contains("/")) continue;
-                List<Uri> l = out.get(b);
+                List<Clip> l = out.get(b);
                 if (l == null) { l = new ArrayList<>(); out.put(b, l); }
-                l.add(ContentUris.withAppendedId(col, id));
+                Clip k = new Clip();
+                k.uri = ContentUris.withAppendedId(col, id);
+                k.name = cur.getString(2);
+                k.page = pageOf(k.name);
+                k.order = order++;
+                l.add(k);
             }
         } catch (Exception ignored) { }
+        for (List<Clip> l : out.values())
+            l.sort((a, b) -> {
+                int pa = a.page > 0 ? a.page : Integer.MAX_VALUE, pb = b.page > 0 ? b.page : Integer.MAX_VALUE;
+                return pa != pb ? Integer.compare(pa, pb) : Integer.compare(a.order, b.order);
+            });
         return out;
     }
 
@@ -113,7 +147,7 @@ public class Store {
     }
 
     /** Merges all clips of a book into one A4 PDF, stacked one after another. */
-    static Uri mergePdf(Context c, String book, List<Uri> clips) throws Exception {
+    static Uri mergePdf(Context c, String book, List<Clip> clips) throws Exception {
         final int PW = 595, PH = 842, M = 36;
         PdfDocument doc = new PdfDocument();
         Paint img = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
@@ -131,9 +165,9 @@ public class Store {
         int pageNo = 0, n = 0;
         float y = M;
 
-        for (Uri u : clips) {
+        for (Clip k : clips) {
             Bitmap b;
-            try { b = load(c, u); } catch (Exception e) { continue; }
+            try { b = load(c, k.uri); } catch (Exception e) { continue; }
             if (b == null) continue;
             n++;
             float availW = PW - 2 * M, availH = PH - 2 * M - 20;
@@ -155,7 +189,7 @@ public class Store {
                 }
                 cv.drawText(String.valueOf(pageNo), PW / 2f + 4, PH - 14, small);
             }
-            cv.drawText(String.valueOf(n), PW - M, y + 10, small);
+            cv.drawText(k.page > 0 ? n + "  •  ص " + k.page : String.valueOf(n), PW - M, y + 10, small);
             y += 14;
             float x = M + (availW - dw) / 2;
             cv.drawBitmap(b, null, new RectF(x, y, x + dw, y + dh), img);
@@ -186,5 +220,4 @@ public class Store {
         return uri;
     }
 
-    static Map<String, List<Uri>> sorted(Map<String, List<Uri>> m) { return new LinkedHashMap<>(m); }
 }

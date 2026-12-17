@@ -31,6 +31,8 @@ import java.util.List;
 public class Overlay {
     public interface Grabber { void grab(Callback cb); }
     public interface Callback { void done(Bitmap b); }
+    /** returns {book title or null, page or null} read from the reader's screen */
+    public interface Detector { String[] detect(); }
 
     final Context ctx;
     final WindowManager wm;
@@ -44,6 +46,8 @@ public class Overlay {
     WindowManager.LayoutParams bp;
     View cropRoot;
     boolean busy = false;
+    Detector detector;
+    String detTitle, detPage;
 
     Overlay(Context ctx, WindowManager wm, int type, Grabber grabber) {
         this.ctx = ctx;
@@ -111,6 +115,13 @@ public class Overlay {
     void capture() {
         if (busy) return;
         busy = true;
+        detTitle = null; detPage = null;
+        if (detector != null) {
+            try {
+                String[] d = detector.detect();
+                if (d != null) { detTitle = d[0]; detPage = d[1]; }
+            } catch (Exception e) { App.log(ctx, e); }
+        }
         bubble.setVisibility(View.INVISIBLE);
         // e-ink needs a moment to redraw the page without the bubble
         ui.postDelayed(() -> grabber.grab(b -> ui.post(() -> {
@@ -151,13 +162,40 @@ public class Overlay {
         hint.setTextSize(14);
         bar.addView(hint);
 
+        LinearLayout info = new LinearLayout(ctx);
+        info.setOrientation(LinearLayout.HORIZONTAL);
         EditText book = new EditText(ctx);
         book.setSingleLine(true);
         book.setTextSize(17);
         book.setTextColor(Color.BLACK);
         book.setHint("اسم الكتاب");
-        book.setText(ctx.getSharedPreferences(Store.PREFS, 0).getString("book", ""));
-        bar.addView(book);
+        String autoBook = detTitle != null ? detTitle : ctx.getSharedPreferences(Store.PREFS, 0).getString("book", "");
+        book.setText(autoBook);
+        EditText page = new EditText(ctx);
+        page.setSingleLine(true);
+        page.setTextSize(17);
+        page.setTextColor(Color.BLACK);
+        page.setHint("صفحة");
+        page.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        if (detPage != null) page.setText(detPage);
+        info.addView(book, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        info.addView(page, new LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.addView(info);
+        if (detTitle != null || detPage != null)
+            hint.setText("انلقط تلقائي ✓  اسحب مربع حول الفائدة، أو شغّل القلم");
+
+        // one-tap switch between the books you read lately
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+        LinearLayout chips = new LinearLayout(ctx);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (String r : Store.recentBooks(ctx)) {
+            if (r.equals(autoBook)) continue;
+            Button chip = btn(r.length() > 22 ? r.substring(0, 22) + "…" : r);
+            chip.setTextSize(14);
+            chip.setOnClickListener(v -> book.setText(r));
+            chips.addView(chip);
+        }
+        if (chips.getChildCount() > 0) { hs.addView(chips); bar.addView(hs); }
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -189,11 +227,14 @@ public class Overlay {
             Bitmap out = cv.result();
             closeCrop();
             final String fname = name;
+            int pg = 0;
+            try { pg = Integer.parseInt(page.getText().toString().trim()); } catch (Exception ignored) { }
+            final int fpage = pg;
             bgH.post(() -> {
                 try {
-                    Store.saveClip(ctx, out, fname);
-                    List<android.net.Uri> l = Store.books(ctx).get(fname);
-                    toast("انحفظت ✓ " + fname + " (" + (l == null ? 1 : l.size()) + ")");
+                    Store.saveClip(ctx, out, fname, fpage);
+                    List<Store.Clip> l = Store.books(ctx).get(fname);
+                    toast("انحفظت ✓ " + fname + (fpage > 0 ? " • ص " + fpage : "") + " (" + (l == null ? 1 : l.size()) + ")");
                 } catch (Exception e) {
                     App.log(ctx, e);
                     toast("ما انحفظت: " + e.getMessage());

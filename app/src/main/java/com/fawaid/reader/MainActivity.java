@@ -142,17 +142,19 @@ public class MainActivity extends Activity {
         else if (BubbleService.running) status.setText("• الفقاعة شغّالة ✓ (تصوير الشاشة) افتح كتابك");
         else status.setText("• الفقاعة طافية، شغّلها من الزر تحت");
         String err = getSharedPreferences(Store.PREFS, 0).getString("lastError", "");
-        errTv.setText(err.isEmpty() ? "" : "آخر خطأ (صوّره وأرسله):\n" + err);
+        String scan = getSharedPreferences(Store.PREFS, 0).getString("lastScan", "");
+        errTv.setText((scan.isEmpty() ? "" : "آخر قراءة من شاشة القارئ:\n" + scan + "\n")
+                + (err.isEmpty() ? "" : "آخر خطأ (صوّره وأرسله):\n" + err));
 
         list.removeAllViews();
-        Map<String, List<Uri>> books = Store.books(this);
+        Map<String, List<Store.Clip>> books = Store.books(this);
         if (books.isEmpty()) {
             list.addView(text("ما فيه فوائد محفوظة للحين.", 15, false));
             return;
         }
-        for (Map.Entry<String, List<Uri>> e : books.entrySet()) {
+        for (Map.Entry<String, List<Store.Clip>> e : books.entrySet()) {
             String name = e.getKey();
-            List<Uri> clips = e.getValue();
+            List<Store.Clip> clips = e.getValue();
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -176,7 +178,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    void merge(String name, List<Uri> clips) {
+    void merge(String name, List<Store.Clip> clips) {
         Toast.makeText(this, "جاري دمج " + clips.size() + " فائدة…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
