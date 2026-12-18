@@ -34,6 +34,7 @@ public class FawaidAccessibility extends AccessibilityService {
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         overlay = new Overlay(this, wm, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, this::shot);
         overlay.detector = this::detect;
+        overlay.pageReader = this::readPage;
         try { overlay.showBubble(); } catch (Exception e) { App.log(this, e); }
     }
 
@@ -156,41 +157,143 @@ public class FawaidAccessibility extends AccessibilityService {
         return null;
     }
 
-    /** {title, page}: a title seen earlier in the same reader app is kept, since readers often hide it */
+    /** {title, page, source}. The most recent sure sign of which book is open wins. */
     String[] detect() {
         List<Item> items = new ArrayList<>();
         String pkg = readerTexts(items);
-        String title = findTitle(items), page = findPage(items);
-        if (pkg != null) {
-            if (title != null) remember(pkg, title);
-            else title = titleByApp.containsKey(pkg) ? titleByApp.get(pkg)
-                    : getSharedPreferences(Store.PREFS, 0).getString("t_" + pkg, null);
+        String page = findPage(items);
+        String title = singleTitle(items), src = null;
+        if (title != null) { src = "screen"; if (pkg != null) remember(pkg, title); }
+        else {
+            android.content.SharedPreferences sp = getSharedPreferences(Store.PREFS, 0);
+            String opened = sp.getString("opened", null);
+            long openedAt = sp.getLong("openedAt", 0);
+            String mine = pkg == null ? null : sp.getString("t_" + pkg, null);
+            long mineAt = pkg == null ? 0 : sp.getLong("tAt_" + pkg, 0);
+            if (opened != null && openedAt >= mineAt) { title = opened; src = "opened"; }
+            else if (mine != null) { title = mine; src = "remembered"; }
         }
-        StringBuilder dump = new StringBuilder("التطبيق: " + pkg + "\nالكتاب: " + title + "  الصفحة: " + page + "\n");
+        StringBuilder dump = new StringBuilder("التطبيق: " + pkg + "\nالكتاب: " + title + " (" + src + ")  الصفحة: " + page + "\n");
         for (int i = 0; i < Math.min(items.size(), 40); i++)
             dump.append("• ").append(items.get(i).s.replace('\n', ' ')).append('\n');
         getSharedPreferences(Store.PREFS, 0).edit().putString("lastScan", dump.toString()).apply();
-        return new String[]{title, page};
+        return new String[]{title, page, src};
+    }
+
+    /** a book name on screen, only if it is clearly one book (not a list of files) */
+    static String singleTitle(List<Item> items) {
+        String found = null;
+        int files = 0;
+        for (Item it : items) {
+            String t = it.s;
+            int slash = t.lastIndexOf('/');
+            if (slash >= 0) t = t.substring(slash + 1);
+            Matcher m = FILE.matcher(t);
+            if (m.find()) { files++; if (found == null) found = m.group(1).replace('_', ' ').trim(); }
+        }
+        if (files == 1) return found;
+        if (files > 1) return null;
+        return findTitle(items);
     }
 
     void remember(String pkg, String title) {
-        titleByApp.put(pkg, title);
-        getSharedPreferences(Store.PREFS, 0).edit().putString("t_" + pkg, title).apply();
+        getSharedPreferences(Store.PREFS, 0).edit()
+                .putString("t_" + pkg, title).putLong("tAt_" + pkg, System.currentTimeMillis()).apply();
     }
 
+    static final Pattern JUNK = Pattern.compile("^[\\d\\s/%:.,\\-+]+$");
+
+    /** the name of the thing that was tapped: the longest real text in it */
+    String tappedName(AccessibilityEvent e) {
+        List<Item> items = new ArrayList<>();
+        for (CharSequence cs : e.getText()) {
+            if (cs == null) continue;
+            Item it = new Item(); it.s = digits(cs.toString().trim()); items.add(it);
+        }
+        try { collect(e.getSource(), items, 0); } catch (Exception ignored) { }
+        String best = null;
+        for (Item it : items) {
+            String t = it.s;
+            if (t.length() < 2 || t.length() > 150 || JUNK.matcher(t).matches()) continue;
+            int slash = t.lastIndexOf('/');
+            if (slash >= 0) t = t.substring(slash + 1);
+            Matcher m = FILE.matcher(t);
+            if (m.find()) return m.group(1).replace('_', ' ').trim();
+            if (best == null || t.length() > best.length()) best = t;
+        }
+        return best;
+    }
+
+    String tapped; String tappedPkg; long tappedAt;
+    String activity;
+
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        // catch the book name whenever the reader shows it (opening a book, menus), at most every 3 s
         if (e == null || e.getPackageName() == null || getPackageName().contentEquals(e.getPackageName())) return;
         long now = SystemClock.uptimeMillis();
-        if (now - lastScan < 3000) return;
-        lastScan = now;
+        String pkg = e.getPackageName().toString();
         try {
+            if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                // tapping a book in a library or file list: keep its name until a new screen opens
+                tapped = tappedName(e); tappedPkg = pkg; tappedAt = now;
+                return;
+            }
+            if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                String cls = e.getClassName() == null ? "" : e.getClassName().toString();
+                String act = pkg + "/" + cls;
+                boolean newScreen = !act.equals(activity);
+                activity = act;
+                if (newScreen && tapped != null && now - tappedAt < 8000) {
+                    // a tap followed by a new screen = a book was opened
+                    getSharedPreferences(Store.PREFS, 0).edit().putString("opened", tapped)
+                            .putLong("openedAt", System.currentTimeMillis()).apply();
+                    tapped = null;
+                }
+            }
+            if (now - lastScan < 3000) return;
+            lastScan = now;
             List<Item> items = new ArrayList<>();
-            String pkg = readerTexts(items);
-            String title = findTitle(items);
-            if (pkg != null && title != null) remember(pkg, title);
+            String rp = readerTexts(items);
+            String title = singleTitle(items);
+            if (rp != null && title != null) remember(rp, title);
         } catch (Exception ignored) { }
     }
+
+    // ---------- page number by reading the picture (the reader's footer / header) ----------
+    void readPage(Bitmap shot, Overlay.TextCallback cb) {
+        try {
+            int w = shot.getWidth(), h = shot.getHeight();
+            int band = Math.max(1, h / 9);
+            Bitmap bottom = Bitmap.createBitmap(shot, 0, h - band, w, band);
+            Bitmap top = Bitmap.createBitmap(shot, 0, 0, w, Math.max(1, h / 12));
+            com.google.mlkit.vision.text.TextRecognizer rec = com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+            rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bottom, 0))
+                    .addOnCompleteListener(t1 -> {
+                        String p = t1.isSuccessful() ? pageFromOcr(t1.getResult().getText(), true) : null;
+                        if (p != null) { cb.done(p); return; }
+                        rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(top, 0))
+                                .addOnCompleteListener(t2 -> cb.done(t2.isSuccessful() ? pageFromOcr(t2.getResult().getText(), false) : null));
+                    });
+        } catch (Throwable t) {
+            App.logText(this, "ocr: " + t);
+            cb.done(null);
+        }
+    }
+
+    static String pageFromOcr(String text, boolean bottom) {
+        if (text == null) return null;
+        List<Item> lines = new ArrayList<>();
+        for (String l : text.split("\n")) { Item it = new Item(); it.s = digits(l.trim()); lines.add(it); }
+        String p = findPage(lines);
+        if (p != null) return p;
+        if (bottom)   // a lone number at the bottom of the page
+            for (Item it : lines) if (it.s.matches("\\d{1,5}")) {
+                int v = Integer.parseInt(it.s);
+                if (v > 0) return String.valueOf(v);
+            }
+        return null;
+    }
+
     @Override public void onInterrupt() { }
 
     @Override public void onDestroy() {

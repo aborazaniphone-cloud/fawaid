@@ -33,6 +33,8 @@ public class Overlay {
     public interface Callback { void done(Bitmap b); }
     /** returns {book title or null, page or null} read from the reader's screen */
     public interface Detector { String[] detect(); }
+    public interface TextCallback { void done(String s); }
+    public interface PageReader { void read(Bitmap shot, TextCallback cb); }
 
     final Context ctx;
     final WindowManager wm;
@@ -47,7 +49,8 @@ public class Overlay {
     View cropRoot;
     boolean busy = false;
     Detector detector;
-    String detTitle, detPage;
+    String detTitle, detPage, detSrc;
+    PageReader pageReader;
 
     Overlay(Context ctx, WindowManager wm, int type, Grabber grabber) {
         this.ctx = ctx;
@@ -115,11 +118,11 @@ public class Overlay {
     void capture() {
         if (busy) return;
         busy = true;
-        detTitle = null; detPage = null;
+        detTitle = null; detPage = null; detSrc = null;
         if (detector != null) {
             try {
                 String[] d = detector.detect();
-                if (d != null) { detTitle = d[0]; detPage = d[1]; }
+                if (d != null) { detTitle = d[0]; detPage = d[1]; detSrc = d.length > 2 ? d[2] : null; }
             } catch (Exception e) { App.log(ctx, e); }
         }
         bubble.setVisibility(View.INVISIBLE);
@@ -181,8 +184,16 @@ public class Overlay {
         info.addView(book, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         info.addView(page, new LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT));
         bar.addView(info);
-        if (detTitle != null || detPage != null)
-            hint.setText("انلقط تلقائي ✓  اسحب مربع حول الفائدة، أو شغّل القلم");
+        String bookNote = detTitle == null ? "اكتب اسم الكتاب أو اختره تحت"
+                : "remembered".equals(detSrc) ? "⚠ تأكد إن هذا هو الكتاب" : "الكتاب انلقط ✓";
+        hint.setText(bookNote + "  •  اسحب مربع حول الفائدة، أو شغّل القلم");
+        if (detPage == null && pageReader != null) {
+            page.setHint("يقرأ…");
+            pageReader.read(shot, p -> ui.post(() -> {
+                page.setHint("صفحة");
+                if (p != null && page.getText().toString().trim().isEmpty()) page.setText(p);
+            }));
+        }
 
         // one-tap switch between the books you read lately
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
