@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
         root.addView(btn("تحديث التطبيق", v -> Updater.check(this)));
 
         root.addView(text("مكتبتي", 24, true));
+        root.addView(btn("تصدير كل الفوائد في ملف PDF واحد", v -> exportAll()));
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
@@ -228,5 +229,32 @@ public class MainActivity extends Activity {
         startForegroundService(s);
         Toast.makeText(this, "الفقاعة شغّالة، افتح كتابك", Toast.LENGTH_LONG).show();
         moveTaskToBack(true);
+    }
+
+    void exportAll() {
+        Map<String, List<Store.Clip>> books = Store.books(this);
+        if (books.isEmpty()) { Toast.makeText(this, "ما فيه فوائد للحين", Toast.LENGTH_SHORT).show(); return; }
+        Toast.makeText(this, "جاري تجهيز الملف…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                Uri pdf = Store.exportAll(this, books);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "تم: Documents/Fawaid/كل الفوائد.pdf", Toast.LENGTH_LONG).show();
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("application/pdf");
+                    send.putExtra(Intent.EXTRA_STREAM, pdf);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(pdf, "application/pdf");
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent chooser = Intent.createChooser(send, "افتح أو أرسل ملف الفوائد");
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{view});
+                    try { startActivity(chooser); } catch (Exception ignored) { }
+                });
+            } catch (Exception ex) {
+                App.log(this, ex);
+                runOnUiThread(() -> Toast.makeText(this, "ما تم التصدير: " + ex.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 }

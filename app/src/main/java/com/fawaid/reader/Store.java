@@ -220,4 +220,122 @@ public class Store {
         return uri;
     }
 
+
+    /** Every book in one PDF: cover, contents, then each book's fawaid with page numbers. */
+    static Uri exportAll(Context c, Map<String, List<Clip>> books) throws Exception {
+        final int PW = 595, PH = 842, M = 40;
+        PdfDocument doc = new PdfDocument();
+        Paint img = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        Paint big = new Paint(Paint.ANTI_ALIAS_FLAG);
+        big.setColor(Color.BLACK); big.setTextSize(40); big.setTypeface(Typeface.DEFAULT_BOLD); big.setTextAlign(Paint.Align.CENTER);
+        Paint h = new Paint(Paint.ANTI_ALIAS_FLAG);
+        h.setColor(Color.BLACK); h.setTextSize(22); h.setTypeface(Typeface.DEFAULT_BOLD); h.setTextAlign(Paint.Align.RIGHT);
+        Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
+        body.setColor(Color.BLACK); body.setTextSize(14); body.setTextAlign(Paint.Align.RIGHT);
+        Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
+        small.setColor(Color.DKGRAY); small.setTextSize(10); small.setTextAlign(Paint.Align.RIGHT);
+        Paint mid = new Paint(small); mid.setTextAlign(Paint.Align.CENTER);
+        Paint line = new Paint(); line.setColor(Color.LTGRAY); line.setStrokeWidth(1);
+        Paint thick = new Paint(); thick.setColor(Color.BLACK); thick.setStrokeWidth(2);
+
+        int total = 0;
+        for (List<Clip> l : books.values()) total += l.size();
+        String today = new SimpleDateFormat("yyyy/MM/dd", Locale.US).format(new Date());
+        int pageNo = 0;
+
+        // cover
+        PdfDocument.Page pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, ++pageNo).create());
+        Canvas cv = pg.getCanvas();
+        cv.drawLine(PW / 2f - 60, PH / 2f - 90, PW / 2f + 60, PH / 2f - 90, thick);
+        cv.drawText("فوائدي", PW / 2f, PH / 2f - 30, big);
+        Paint sub = new Paint(body); sub.setTextAlign(Paint.Align.CENTER); sub.setTextSize(16);
+        cv.drawText(books.size() + " كتاب  •  " + total + " فائدة", PW / 2f, PH / 2f + 10, sub);
+        cv.drawText(today, PW / 2f, PH / 2f + 34, mid);
+        cv.drawLine(PW / 2f - 60, PH / 2f + 60, PW / 2f + 60, PH / 2f + 60, thick);
+        doc.finishPage(pg);
+
+        // contents
+        pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, ++pageNo).create());
+        cv = pg.getCanvas();
+        float y = M + 24;
+        cv.drawText("الفهرس", PW - M, y, h);
+        y += 30;
+        int n = 1;
+        for (Map.Entry<String, List<Clip>> e : books.entrySet()) {
+            if (y > PH - M - 20) {
+                cv.drawText(String.valueOf(pageNo), PW / 2f + 4, PH - 16, small);
+                doc.finishPage(pg);
+                pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, ++pageNo).create());
+                cv = pg.getCanvas(); y = M + 24;
+            }
+            cv.drawText(n++ + ".  " + e.getKey(), PW - M, y, body);
+            Paint left = new Paint(small); left.setTextAlign(Paint.Align.LEFT);
+            cv.drawText(e.getValue().size() + " فائدة", M, y, left);
+            y += 8;
+            cv.drawLine(M, y, PW - M, y, line);
+            y += 20;
+        }
+        cv.drawText(String.valueOf(pageNo), PW / 2f + 4, PH - 16, small);
+        doc.finishPage(pg);
+
+        // books
+        for (Map.Entry<String, List<Clip>> e : books.entrySet()) {
+            pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, ++pageNo).create());
+            cv = pg.getCanvas();
+            y = M + 24;
+            cv.drawText(e.getKey(), PW - M, y, h);
+            y += 18;
+            cv.drawText(e.getValue().size() + " فائدة", PW - M, y, small);
+            y += 10;
+            cv.drawLine(M, y, PW - M, y, thick);
+            y += 18;
+            int k = 0;
+            for (Clip clip : e.getValue()) {
+                Bitmap b;
+                try { b = load(c, clip.uri); } catch (Exception ex) { continue; }
+                if (b == null) continue;
+                k++;
+                float availW = PW - 2 * M, availH = PH - 2 * M - 40;
+                float s = availW / b.getWidth();
+                if (b.getHeight() * s > availH) s = availH / b.getHeight();
+                float dw = b.getWidth() * s, dh = b.getHeight() * s;
+                if (y + dh + 30 > PH - M) {
+                    cv.drawText(String.valueOf(pageNo), PW / 2f + 4, PH - 16, small);
+                    doc.finishPage(pg);
+                    pg = doc.startPage(new PdfDocument.PageInfo.Builder(PW, PH, ++pageNo).create());
+                    cv = pg.getCanvas();
+                    y = M;
+                    cv.drawText(e.getKey(), PW - M, y, small);
+                    y += 16;
+                }
+                cv.drawText(clip.page > 0 ? k + "  •  ص " + clip.page : String.valueOf(k), PW - M, y + 10, small);
+                y += 14;
+                float x = M + (availW - dw) / 2;
+                cv.drawBitmap(b, null, new RectF(x, y, x + dw, y + dh), img);
+                b.recycle();
+                y += dh + 8;
+                cv.drawLine(M + 40, y, PW - M - 40, y, line);
+                y += 12;
+            }
+            cv.drawText(String.valueOf(pageNo), PW / 2f + 4, PH - 16, small);
+            doc.finishPage(pg);
+        }
+
+        String name = "كل الفوائد.pdf";
+        ContentResolver r = c.getContentResolver();
+        Uri col = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        try {
+            r.delete(col, MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                    new String[]{name, pdfDir()});
+        } catch (Exception ignored) { }
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, pdfDir());
+        Uri uri = r.insert(col, v);
+        if (uri == null) { doc.close(); throw new Exception("insert failed"); }
+        try (OutputStream os = r.openOutputStream(uri)) { doc.writeTo(os); }
+        doc.close();
+        return uri;
+    }
 }
