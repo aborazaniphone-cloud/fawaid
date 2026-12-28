@@ -143,7 +143,36 @@ public class Store {
         while (o.outWidth / s > 2200) s *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = s;
-        try (InputStream in = c.getContentResolver().openInputStream(u)) { return BitmapFactory.decodeStream(in, null, o2); }
+        Bitmap b;
+        try (InputStream in = c.getContentResolver().openInputStream(u)) { b = BitmapFactory.decodeStream(in, null, o2); }
+        return darken(c, b);
+    }
+
+    static int darkLevel(Context c) { return c.getSharedPreferences(PREFS, 0).getInt("dark", 0); }
+
+    static void setDarkLevel(Context c, int l) { c.getSharedPreferences(PREFS, 0).edit().putInt("dark", l).apply(); }
+
+    /** Makes the text blacker while keeping the paper white (the saved picture is not changed). */
+    static Bitmap darken(Context c, Bitmap src) {
+        int level = darkLevel(c);
+        if (src == null || level <= 0) return src;
+        float k = level == 1 ? 1.7f : 2.6f;        // contrast
+        float paper = 238f;                         // this grey stays where it is: the page
+        float t = (1 - k) * paper;
+        float lr = 0.299f * k, lg = 0.587f * k, lb = 0.114f * k;
+        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix(new float[]{
+                lr, lg, lb, 0, t,
+                lr, lg, lb, 0, t,
+                lr, lg, lb, 0, t,
+                0, 0, 0, 1, 0});
+        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        cv.drawColor(Color.WHITE);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        cv.drawBitmap(src, 0, 0, p);
+        src.recycle();
+        return out;
     }
 
     /** Merges all clips of a book into one A4 PDF, stacked one after another. */

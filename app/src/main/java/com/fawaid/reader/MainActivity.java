@@ -77,6 +77,23 @@ public class MainActivity extends Activity {
 
         root.addView(text("مكتبتي", 24, true));
         root.addView(btn("تصدير كل الفوائد في ملف PDF واحد", v -> exportAll()));
+
+        root.addView(text("وضوح النص (للعرض والـ PDF)", 16, true));
+        LinearLayout darkRow = new LinearLayout(this);
+        darkRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"عادي", "غامق", "غامق جداً"};
+        Button[] dbs = new Button[3];
+        for (int i = 0; i < 3; i++) {
+            final int lvl = i;
+            dbs[i] = btn(names[i], v -> {
+                Store.setDarkLevel(this, lvl);
+                markDark(dbs);
+                Toast.makeText(this, "وضوح النص: " + names[lvl], Toast.LENGTH_SHORT).show();
+            });
+            darkRow.addView(dbs[i], new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        markDark(dbs);
+        root.addView(darkRow);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
@@ -256,5 +273,13 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> Toast.makeText(this, "ما تم التصدير: " + ex.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    void markDark(Button[] bs) {
+        int l = Store.darkLevel(this);
+        for (int i = 0; i < bs.length; i++) {
+            bs[i].setTypeface(null, i == l ? Typeface.BOLD : Typeface.NORMAL);
+            bs[i].setText((i == l ? "✓ " : "") + bs[i].getText().toString().replace("✓ ", ""));
+        }
     }
 }

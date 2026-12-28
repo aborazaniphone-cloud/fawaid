@@ -149,7 +149,9 @@ public class BookActivity extends Activity {
             while (o.outWidth / (s * 2) >= width) s *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = s;
-            try (InputStream in = getContentResolver().openInputStream(u)) { return BitmapFactory.decodeStream(in, null, o2); }
+            Bitmap b;
+            try (InputStream in = getContentResolver().openInputStream(u)) { b = BitmapFactory.decodeStream(in, null, o2); }
+            return Store.darken(this, b);
         } catch (Exception e) { return null; }
     }
 
