@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
         status = text("", 15, true);
         root.addView(status);
         root.addView(btn("تحديث التطبيق", v -> Updater.check(this)));
+        root.addView(btn("تقوية كتاب (توضيح الخط الباهت)", v -> startActivity(new Intent(this, DeviceBooksActivity.class))));
 
         root.addView(text("مكتبتي", 24, true));
         root.addView(btn("تصدير كل الفوائد في ملف PDF واحد", v -> exportAll()));
