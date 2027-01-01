@@ -49,6 +49,10 @@ public class Overlay {
     View cropRoot;
     boolean busy = false;
     Detector detector;
+    // first half of a faida that continues on the next page
+    static Bitmap pendingPart;
+    static String pendingBook;
+    static int pendingPage;
     String detTitle, detPage, detSrc;
     PageReader pageReader;
 
@@ -68,7 +72,7 @@ public class Overlay {
     void showBubble() {
         if (bubble != null) return;
         bubble = new TextView(ctx);
-        bubble.setText("✎");
+        bubble.setText(pendingPart != null ? "✎+" : "✎");
         bubble.setTextSize(26);
         bubble.setTextColor(Color.BLACK);
         bubble.setGravity(Gravity.CENTER);
@@ -187,6 +191,11 @@ public class Overlay {
         String bookNote = detTitle == null ? "اكتب اسم الكتاب أو اختره تحت"
                 : "remembered".equals(detSrc) ? "⚠ تأكد إن هذا هو الكتاب" : "الكتاب انلقط ✓";
         hint.setText(bookNote + "  •  اسحب مربع حول الفائدة، أو شغّل القلم");
+        if (pendingPart != null) {
+            hint.setText("↩ هذي تكملة الفائدة" + (pendingPage > 0 ? " من صفحة " + pendingPage : "")
+                    + ": حدد الجزء الثاني واضغط حفظ");
+            book.setText(pendingBook);
+        }
         if (detPage == null && pageReader != null) {
             page.setHint("يقرأ…");
             pageReader.read(shot, p -> ui.post(() -> {
@@ -215,6 +224,16 @@ public class Overlay {
         for (Button b : new Button[]{save, penB, undo, move, cancel})
             row.addView(b, new LinearLayout.LayoutParams(0, dp(52), b == move ? 0.6f : 1f));
         bar.addView(row);
+        LinearLayout row2 = new LinearLayout(ctx);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        Button cont = btn(pendingPart == null ? "تكملة في الصفحة الجاية ↩" : "أضف جزء ثالث ↩");
+        row2.addView(cont, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        Button unlink = null;
+        if (pendingPart != null) {
+            unlink = btn("إلغاء الربط");
+            row2.addView(unlink, new LinearLayout.LayoutParams(0, dp(52), 0.7f));
+        }
+        bar.addView(row2);
 
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -231,25 +250,58 @@ public class Overlay {
             bar.setLayoutParams(blp);
         });
         cancel.setOnClickListener(v -> closeCrop());
+        if (unlink != null) unlink.setOnClickListener(v -> {
+            clearPending();
+            closeCrop();
+            toast("انلغى الربط، الجزء الأول ما انحفظ");
+        });
+        cont.setOnClickListener(v -> {
+            String name = Store.clean(book.getText().toString());
+            if (name.isEmpty()) name = Store.currentBook(ctx);
+            int pg = 0;
+            try { pg = Integer.parseInt(page.getText().toString().trim()); } catch (Exception ignored) { }
+            Bitmap part = cv.result();
+            if (pendingPart != null) {
+                Bitmap joined = Store.stitch(pendingPart, part);
+                pendingPart.recycle(); part.recycle();
+                pendingPart = joined;
+            } else {
+                pendingPart = part;
+                pendingPage = pg;
+            }
+            pendingBook = name;
+            closeCrop();
+            toast("↩ اقلب الصفحة واضغط الفقاعة، وحدد باقي الفائدة");
+        });
         save.setOnClickListener(v -> {
             String name = Store.clean(book.getText().toString());
             if (name.isEmpty()) name = Store.currentBook(ctx);
             Store.setCurrentBook(ctx, name);
-            Bitmap out = cv.result();
-            closeCrop();
-            final String fname = name;
+            Bitmap part = cv.result();
             int pg = 0;
             try { pg = Integer.parseInt(page.getText().toString().trim()); } catch (Exception ignored) { }
-            final int fpage = pg;
+            int first = pg, last = 0;
+            Bitmap out = part;
+            if (pendingPart != null) {
+                out = Store.stitch(pendingPart, part);
+                part.recycle();
+                if (pendingPage > 0) { first = pendingPage; last = pg > pendingPage ? pg : 0; }
+                clearPending();
+            }
+            closeCrop();
+            final String fname = name;
+            final int fpage = first, fend = last;
+            final Bitmap fout = out;
             bgH.post(() -> {
+                Bitmap out2 = fout;
                 try {
-                    Store.saveClip(ctx, out, fname, fpage);
+                    Store.saveClip(ctx, out2, fname, fpage, fend);
                     List<Store.Clip> l = Store.books(ctx).get(fname);
-                    toast("انحفظت ✓ " + fname + (fpage > 0 ? " • ص " + fpage : "") + " (" + (l == null ? 1 : l.size()) + ")");
+                    toast("انحفظت ✓ " + fname + (fpage > 0 ? " • ص " + fpage + (fend > 0 ? "–" + fend : "") : "") + " (" + (l == null ? 1 : l.size()) + ")");
                 } catch (Exception e) {
                     App.log(ctx, e);
                     toast("ما انحفظت: " + e.getMessage());
-                } finally { out.recycle(); }
+                } finally { out2.recycle(); }
             });
         });
 
@@ -272,12 +324,20 @@ public class Overlay {
         return b;
     }
 
+    void clearPending() {
+        if (pendingPart != null) pendingPart.recycle();
+        pendingPart = null; pendingBook = null; pendingPage = 0;
+    }
+
     void closeCrop() {
         if (cropRoot != null) {
             try { wm.removeView(cropRoot); } catch (Exception ignored) { }
             cropRoot = null;
         }
-        if (bubble != null) bubble.setVisibility(View.VISIBLE);
+        if (bubble != null) {
+            bubble.setText(pendingPart != null ? "✎+" : "✎");
+            bubble.setVisibility(View.VISIBLE);
+        }
         busy = false;
     }
 

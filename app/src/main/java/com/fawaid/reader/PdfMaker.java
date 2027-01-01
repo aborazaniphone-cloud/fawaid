@@ -176,7 +176,7 @@ public class PdfMaker {
     }
 
     /** one faida in a card: gold tab with its number and page, then the clip */
-    void card(Bitmap b, int n, int pg) {
+    void card(Bitmap b, int n, String pg) {
         float inner = PW - 2 * M - 24;
         float maxH = PH - 44 - (M + 30) - 60;
         float s = inner / b.getWidth();
@@ -200,9 +200,9 @@ public class PdfMaker {
         TextPaint tt = tp(11, TEAL, true);
         tt.setTextAlign(Paint.Align.CENTER);
         cv.drawText("فائدة " + n, tag.centerX(), tag.centerY() + 4, tt);
-        if (pg > 0) {
+        if (pg != null && !pg.isEmpty()) {
             fill.setColor(TEAL);
-            RectF pt = new RectF(M + 12, y + 9, M + 86, y + 29);
+            RectF pt = new RectF(M + 12, y + 9, M + 100, y + 29);
             cv.drawRoundRect(pt, 10, 10, fill);
             TextPaint pp = tp(11, Color.WHITE, true);
             pp.setTextAlign(Paint.Align.CENTER);
@@ -219,14 +219,14 @@ public class PdfMaker {
             Bitmap b;
             try { b = Store.load(c, k.uri); } catch (Exception e) { continue; }
             if (b == null) continue;
-            card(b, ++n, k.page);
+            card(b, ++n, k.pages());
             b.recycle();
         }
     }
 
     static String[] range(List<Store.Clip> clips) {
         int lo = Integer.MAX_VALUE, hi = 0;
-        for (Store.Clip k : clips) if (k.page > 0) { lo = Math.min(lo, k.page); hi = Math.max(hi, k.page); }
+        for (Store.Clip k : clips) if (k.page > 0) { lo = Math.min(lo, k.page); hi = Math.max(hi, Math.max(k.page, k.pageEnd)); }
         if (hi == 0) return new String[]{"—", "الصفحات"};
         return new String[]{lo == hi ? String.valueOf(lo) : lo + " – " + hi, "الصفحات"};
     }

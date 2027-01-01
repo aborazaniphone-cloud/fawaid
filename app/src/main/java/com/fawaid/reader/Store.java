@@ -34,12 +34,13 @@ public class Store {
     static final String PREFS = "fawaid";
 
     static class Clip {
-        Uri uri; String name; int page; int order;
+        Uri uri; String name; int page; int pageEnd; int order;
+        String pages() { return page <= 0 ? "" : pageEnd > page ? page + "–" + pageEnd : String.valueOf(page); }
     }
 
     static int pageOf(String name) {
         if (name == null) return 0;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_p(\\d+)_").matcher(name);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_p(\\d+)[-_]").matcher(name);
         return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
@@ -77,10 +78,29 @@ public class Store {
 
     static Uri saveClip(Context c, Bitmap bmp, String book) throws Exception { return saveClip(c, bmp, book, 0); }
 
-    static Uri saveClip(Context c, Bitmap bmp, String book, int page) throws Exception {
+    static Uri saveClip(Context c, Bitmap bmp, String book, int page) throws Exception { return saveClip(c, bmp, book, page, 0); }
+
+    static int pageEndOf(String name) {
+        if (name == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_p\\d+-(\\d+)_").matcher(name);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /** two pieces of one faida, one under the other */
+    static Bitmap stitch(Bitmap a, Bitmap b) {
+        int w = Math.max(a.getWidth(), b.getWidth()), gap = 14;
+        Bitmap out = Bitmap.createBitmap(w, a.getHeight() + gap + b.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        cv.drawColor(Color.WHITE);
+        cv.drawBitmap(a, (w - a.getWidth()) / 2f, 0, null);
+        cv.drawBitmap(b, (w - b.getWidth()) / 2f, a.getHeight() + gap, null);
+        return out;
+    }
+
+    static Uri saveClip(Context c, Bitmap bmp, String book, int page, int pageEnd) throws Exception {
         book = clean(book);
         if (book.isEmpty()) book = "كتاب بدون اسم";
-        String name = "faida_" + (page > 0 ? "p" + page + "_" : "") + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+        String name = "faida_" + (page > 0 ? "p" + page + (pageEnd > page ? "-" + pageEnd : "") + "_" : "") + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
         cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
@@ -123,6 +143,7 @@ public class Store {
                 k.uri = ContentUris.withAppendedId(col, id);
                 k.name = cur.getString(2);
                 k.page = pageOf(k.name);
+                k.pageEnd = pageEndOf(k.name);
                 k.order = order++;
                 l.add(k);
             }
@@ -146,6 +167,15 @@ public class Store {
         Bitmap b;
         try (InputStream in = c.getContentResolver().openInputStream(u)) { b = BitmapFactory.decodeStream(in, null, o2); }
         return darken(c, b);
+    }
+
+    /** the saved picture as it is, at full size (for joining) */
+    static Bitmap loadRaw(Context c, Uri u) throws Exception {
+        try (InputStream in = c.getContentResolver().openInputStream(u)) {
+            Bitmap b = BitmapFactory.decodeStream(in);
+            if (b == null) throw new Exception("الصورة ما انقرأت");
+            return b;
+        }
     }
 
     static int darkLevel(Context c) { return c.getSharedPreferences(PREFS, 0).getInt("dark", 0); }

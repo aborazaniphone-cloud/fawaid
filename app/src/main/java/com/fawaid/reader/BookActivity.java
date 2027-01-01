@@ -113,7 +113,7 @@ public class BookActivity extends Activity {
             bd.setStroke(dp(1), Color.BLACK);
             bd.setColor(Color.WHITE);
             card.setBackground(bd);
-            card.addView(text(n + (k.page > 0 ? "  •  صفحة " + k.page : ""), 15, true));
+            card.addView(text(n + (k.page > 0 ? "  •  صفحة " + k.pages() : ""), 15, true));
             ImageView iv = new ImageView(this);
             iv.setAdjustViewBounds(true);
             iv.setMinimumHeight(dp(60));
@@ -126,7 +126,8 @@ public class BookActivity extends Activity {
             };
             card.setOnClickListener(open);
             iv.setOnClickListener(open);
-            View.OnLongClickListener del = v -> { askDelete(k); return true; };
+            final int idx = n - 1;
+            View.OnLongClickListener del = v -> { actions(l, idx); return true; };
             card.setOnLongClickListener(del);
             iv.setOnLongClickListener(del);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -155,9 +156,61 @@ public class BookActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    void actions(List<Store.Clip> l, int i) {
+        Store.Clip k = l.get(i);
+        boolean hasNext = i + 1 < l.size();
+        String[] items = hasNext ? new String[]{"اربطها مع الفائدة اللي بعدها", "حذف"} : new String[]{"حذف"};
+        new AlertDialog.Builder(this)
+                .setTitle("فائدة " + (i + 1) + (k.page > 0 ? " • صفحة " + k.pages() : ""))
+                .setItems(items, (d, w) -> {
+                    if (hasNext && w == 0) link(k, l.get(i + 1));
+                    else askDelete(k);
+                })
+                .show();
+    }
+
+    List<Uri> toRemove;
+
+    /** joins a faida with the next one into one picture, then removes the two pieces */
+    void link(Store.Clip a, Store.Clip b) {
+        new Thread(() -> {
+            try {
+                Bitmap ba = Store.loadRaw(this, a.uri), bb = Store.loadRaw(this, b.uri);
+                Bitmap j = Store.stitch(ba, bb);
+                ba.recycle(); bb.recycle();
+                int first = a.page > 0 ? a.page : b.page;
+                int last = Math.max(Math.max(a.pageEnd, b.pageEnd), b.page);
+                Store.saveClip(this, j, book, first, last > first ? last : 0);
+                j.recycle();
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "انربطت ✓", Toast.LENGTH_SHORT).show();
+                    removeAll(java.util.Arrays.asList(a.uri, b.uri));
+                });
+            } catch (Exception e) {
+                App.log(this, e);
+                runOnUiThread(() -> Toast.makeText(this, "ما انربطت: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    void removeAll(List<Uri> uris) {
+        List<Uri> left = new java.util.ArrayList<>();
+        for (Uri u : uris) {
+            try { getContentResolver().delete(u, null, null); } catch (SecurityException se) { left.add(u); } catch (Exception ignored) { }
+        }
+        if (!left.isEmpty() && Build.VERSION.SDK_INT >= 30) {
+            try {
+                startIntentSenderForResult(MediaStore.createDeleteRequest(getContentResolver(), left).getIntentSender(),
+                        REQ_DELETE, null, 0, 0, 0);
+                return;
+            } catch (Exception e) { App.log(this, e); }
+        }
+        load();
+    }
+
     void askDelete(Store.Clip k) {
         new AlertDialog.Builder(this)
-                .setMessage("تحذف هذي الفائدة" + (k.page > 0 ? " (صفحة " + k.page + ")" : "") + "؟ ما تقدر ترجعها.")
+                .setMessage("تحذف هذي الفائدة" + (k.page > 0 ? " (صفحة " + k.pages() + ")" : "") + "؟ ما تقدر ترجعها.")
                 .setPositiveButton("حذف", (d, w) -> delete(k))
                 .setNegativeButton("إلغاء", null)
                 .show();
