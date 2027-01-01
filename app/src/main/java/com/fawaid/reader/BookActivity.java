@@ -158,13 +158,36 @@ public class BookActivity extends Activity {
 
     void actions(List<Store.Clip> l, int i) {
         Store.Clip k = l.get(i);
-        boolean hasNext = i + 1 < l.size();
-        String[] items = hasNext ? new String[]{"اربطها مع الفائدة اللي بعدها", "حذف"} : new String[]{"حذف"};
+        boolean hasNext = i + 1 < l.size(), many = l.size() > 1;
+        List<String> items = new java.util.ArrayList<>();
+        if (hasNext) items.add("اربطها مع الفائدة اللي بعدها");
+        if (many) items.add("اربطها مع فائدة ثانية…");
+        items.add("حذف");
         new AlertDialog.Builder(this)
                 .setTitle("فائدة " + (i + 1) + (k.page > 0 ? " • صفحة " + k.pages() : ""))
-                .setItems(items, (d, w) -> {
-                    if (hasNext && w == 0) link(k, l.get(i + 1));
+                .setItems(items.toArray(new String[0]), (d, w) -> {
+                    String it = items.get(w);
+                    if (it.startsWith("اربطها مع الفائدة اللي")) link(k, l.get(i + 1));
+                    else if (it.startsWith("اربطها مع فائدة ثانية")) pickOther(l, i);
                     else askDelete(k);
+                })
+                .show();
+    }
+
+    void pickOther(List<Store.Clip> l, int i) {
+        List<String> names = new java.util.ArrayList<>();
+        List<Integer> idx = new java.util.ArrayList<>();
+        for (int j = 0; j < l.size(); j++) {
+            if (j == i) continue;
+            Store.Clip c = l.get(j);
+            names.add("فائدة " + (j + 1) + (c.page > 0 ? "  •  صفحة " + c.pages() : ""));
+            idx.add(j);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("تربطها مع أي فائدة؟ (الأقدم في الكتاب تصير فوق)")
+                .setItems(names.toArray(new String[0]), (d, w) -> {
+                    int j = idx.get(w);
+                    if (j < i) link(l.get(j), l.get(i)); else link(l.get(i), l.get(j));
                 })
                 .show();
     }

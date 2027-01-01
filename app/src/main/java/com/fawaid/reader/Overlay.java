@@ -226,12 +226,17 @@ public class Overlay {
         bar.addView(row);
         LinearLayout row2 = new LinearLayout(ctx);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        Button cont = btn(pendingPart == null ? "تكملة في الصفحة الجاية ↩" : "أضف جزء ثالث ↩");
+        Button same = btn("+ جزء من نفس الصفحة");
+        Button cont = btn("تكملة في صفحة ثانية ↩");
+        same.setTextSize(14); cont.setTextSize(14);
+        row2.addView(same, new LinearLayout.LayoutParams(0, dp(52), 1f));
         row2.addView(cont, new LinearLayout.LayoutParams(0, dp(52), 1f));
         Button unlink = null;
+        final Button[] unlinkRef = {null};
         if (pendingPart != null) {
             unlink = btn("إلغاء الربط");
             row2.addView(unlink, new LinearLayout.LayoutParams(0, dp(52), 0.7f));
+            unlinkRef[0] = unlink;
         }
         bar.addView(row2);
 
@@ -254,6 +259,28 @@ public class Overlay {
             clearPending();
             closeCrop();
             toast("انلغى الربط، الجزء الأول ما انحفظ");
+        });
+        same.setOnClickListener(v -> {
+            if (cv.sel == null) { hint.setText("حدد جزء بإصبعك أول، وبعدين اضغط «+ جزء»"); return; }
+            int pg = 0;
+            try { pg = Integer.parseInt(page.getText().toString().trim()); } catch (Exception ignored) { }
+            Bitmap part = cv.result();
+            if (pendingPart != null) {
+                Bitmap joined = Store.stitch(pendingPart, part);
+                pendingPart.recycle(); part.recycle();
+                pendingPart = joined;
+            } else { pendingPart = part; pendingPage = pg; }
+            pendingBook = Store.clean(book.getText().toString());
+            cv.sel = null;
+            cv.paths.clear();
+            cv.invalidate();
+            if (unlinkRef[0] == null) {
+                Button u = btn("إلغاء الربط");
+                u.setOnClickListener(x -> { clearPending(); closeCrop(); toast("انلغى الربط"); });
+                row2.addView(u, new LinearLayout.LayoutParams(0, dp(52), 0.7f));
+                unlinkRef[0] = u;
+            }
+            hint.setText("انضاف الجزء ✓  حدد الجزء الثاني (مثلاً الهامش) واضغط حفظ، أو أضف جزء ثالث");
         });
         cont.setOnClickListener(v -> {
             String name = Store.clean(book.getText().toString());
